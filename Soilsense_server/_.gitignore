@@ -1,0 +1,6 @@
+# secrets and local data - never commit these
+config.json
+config.json.tmp
+soilsense.db*
+.venv/
+__pycache__/

@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoilSense</title>
+<style>
+  :root {
+    --bg: #0d1210; --panel: #151c18; --panel2: #1c2621; --line: #2a362f;
+    --text: #e8efe9; --muted: #8fa196; --accent: #5ad27c; --accent-ink: #07210f;
+    --dry: #e8a23a; --wet: #4aa3e8; --bad: #e5604f;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh;
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  h1, h2, h3, p { margin: 0; }
+  .muted { color: var(--muted); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  /* ---------- layout ---------- */
+  header.top { display: flex; align-items: center; gap: 12px; padding: 14px 20px;
+               border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+  header.top h1 { font-size: 1.15rem; letter-spacing: .02em; }
+  header.top .sub { font-size: .8rem; color: var(--muted); }
+  .spacer { flex: 1; }
+  #conn { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
+  #conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); display: inline-block; }
+  #conn.ok i { background: var(--accent); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px; }
+  section { margin-bottom: 28px; }
+  section > h2 { font-size: .85rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+
+  /* ---------- buttons ---------- */
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: 9px 14px; }
+  button:hover:not(:disabled) { border-color: #3d4f44; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  button.icon { padding: 4px 10px; font-size: 1.1rem; line-height: 1; background: transparent; border-color: transparent; color: var(--muted); }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- device cards ---------- */
+  .card, .new { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .new { border-style: dashed; border-color: #3a5a44; }
+  .card.dim .reading, .card.dim .bar { opacity: .5; }
+  .card-top { display: flex; align-items: center; gap: 10px; }
+  .card-top h3 { font-size: 1rem; line-height: 1.2; }
+  .card-top .plant { font-size: .85rem; color: var(--muted); }
+  .card-top .grow { flex: 1; min-width: 0; }
+  .card-top .grow h3, .card-top .grow .plant { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thumb { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; background: var(--panel2); flex: none; }
+  .reading { display: flex; align-items: baseline; gap: 4px; }
+  .big { font-size: 2.6rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .unit { font-size: 1.2rem; color: var(--muted); }
+  .reading .target { margin-left: auto; font-size: .85rem; color: var(--muted); }
+
+  .bar { position: relative; height: 12px; border-radius: 8px; background: #0a0f0c; border: 1px solid var(--line); overflow: hidden; }
+  .bar .band { position: absolute; top: 0; bottom: 0; background: rgba(90, 210, 124, .16); }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; transition: width .6s ease; }
+  .bar .fill.good { background: var(--accent); }
+  .bar .fill.dry { background: var(--dry); }
+  .bar .fill.wet { background: var(--wet); }
+  .bar .tick { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; opacity: .85; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: .75rem; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.ok { color: var(--accent); border-color: #2c5a3a; }
+  .chip.pump { color: #fff; background: #1d6b3a; border-color: #1d6b3a; }
+  .chip.warn { color: var(--dry); border-color: #6b5320; }
+  .chip.bad { color: var(--bad); border-color: #6b2a22; }
+  .meta { display: flex; align-items: center; gap: 10px; font-size: .8rem; color: var(--muted); }
+  .actions { display: flex; gap: 8px; }
+  .actions button { flex: 1; }
+  .sig { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+  .sig i { width: 3px; background: var(--line); border-radius: 1px; }
+  .sig i:nth-child(1) { height: 4px; } .sig i:nth-child(2) { height: 7px; }
+  .sig i:nth-child(3) { height: 10px; } .sig i:nth-child(4) { height: 13px; }
+  .sig i.on { background: var(--muted); }
+
+  #empty { text-align: center; padding: 48px 16px; border: 1px dashed var(--line); border-radius: 16px; color: var(--muted); }
+  #empty h2 { color: var(--text); font-size: 1.1rem; text-transform: none; letter-spacing: 0; margin-bottom: 8px; }
+
+  /* ---------- dialogs ---------- */
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 18px;
+           padding: 0; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; }
+  dialog::backdrop { background: rgba(0, 0, 0, .65); }
+  dialog.wide { width: min(720px, calc(100vw - 24px)); }
+  .dlg { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .dlg-head { display: flex; align-items: center; gap: 8px; }
+  .dlg-head h2 { flex: 1; font-size: 1.1rem; }
+  .dlg footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: .85rem; color: var(--muted); }
+  input[type=text], input[type=password], input[type=search] { background: #0a0f0c; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); width: 100%; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .note { font-size: .82rem; color: var(--muted); }
+  .note.bad { color: var(--bad); }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button { flex: 1; padding: 7px 10px; font-size: .85rem; }
+  .tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  .results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+  .results button { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 0; }
+  .results button span { font-size: .8rem; color: var(--muted); font-style: italic; }
+  .pick { display: flex; gap: 12px; align-items: center; background: var(--panel2); border-radius: 12px; padding: 10px; }
+  .pick .thumb { width: 56px; height: 56px; }
+  .big-label b { color: var(--text); font-size: 1.1rem; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+  .stat { background: var(--panel2); border-radius: 10px; padding: 8px 10px; }
+  .stat small { display: block; color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+  .stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row input { flex: 1; min-width: 140px; }
+
+  /* ---------- chart ---------- */
+  .chartwrap { position: relative; }
+  #chart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+  #chart .gl { stroke: var(--line); stroke-width: 1; }
+  #chart .axis { fill: var(--muted); font-size: 11px; }
+  #chart .bandr { fill: rgba(90, 210, 124, .12); }
+  #chart .tgt { stroke: #fff; stroke-opacity: .55; stroke-dasharray: 4 4; }
+  #chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+  #chart .pumpspan { fill: rgba(74, 163, 232, .28); }
+  #chart .dot { fill: var(--accent); }
+  #chart .cursor { stroke: var(--muted); stroke-width: 1; }
+  #tip { position: absolute; top: 4px; transform: translateX(-50%); background: #000c; border: 1px solid var(--line); border-radius: 8px;
+         padding: 3px 8px; font-size: .78rem; pointer-events: none; white-space: nowrap; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .78rem; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+  /* ---------- toast ---------- */
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translate(-50%, 30px); opacity: 0; pointer-events: none;
+           background: #223029; border: 1px solid #3a5a44; padding: 10px 16px; border-radius: 12px; max-width: calc(100vw - 32px);
+           transition: all .25s ease; z-index: 50; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.bad { background: #351a17; border-color: #6b2a22; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1>SoilSense</h1>
+    <div class="sub">Smart plant watering</div>
+  </div>
+  <div class="spacer"></div>
+  <div id="conn"><i></i><span>Connecting…</span></div>
+  <button class="icon" id="btnSettings" aria-label="Settings" title="Settings">&#9881;</button>
+</header>
+
+<main>
+  <section id="newSection" hidden>
+    <h2>New devices</h2>
+    <div class="grid" id="newGrid"></div>
+  </section>
+
+  <section>
+    <h2 id="mineTitle">Your plants</h2>
+    <div class="grid" id="grid"></div>
+    <div id="empty" hidden>
+      <h2>No devices yet</h2>
+      <p>Power on an ESP32 unit. Once it is on the same Wi-Fi as this laptop, it shows up here by itself.</p>
+      <p style="margin-top:8px">A unit that hasn't been set up shows its own hotspot name on its screen.</p>
+    </div>
+  </section>
+</main>
+
+<!-- ============ Set up / change plant ============ -->
+<dialog id="setupDlg">
+  <div class="dlg">
+    <div class="dlg-head"><h2 id="setupTitle">Set up device</h2><button class="icon" id="setupClose" aria-label="Close">&#10005;</button></div>
+
+    <label>Device name <input type="text" id="setupName" maxlength="40" autocomplete="off"></label>
+
+    <div class="tabs" id="modeTabs">
+      <button type="button" data-mode="search" class="on">Search plants</button>
+      <button type="button" data-mode="custom">Custom plant</button>
+    </div>
+
+    <div id="searchPane">
+      <label>Plant <input type="search" id="plantQ" placeholder="e.g. tomato, basil, monstera" autocomplete="off"></label>
+      <p class="note" id="searchNote"></p>
+      <ul class="results" id="results"></ul>
+    </div>
+
+    <div id="customPane" hidden>
+      <label>Plant name <input type="text" id="customName" maxlength="40" placeholder="e.g. My mint" autocomplete="off"></label>
+    </div>
+
+    <div class="pick" id="pickInfo" hidden></div>
+
+    <div id="targetBox" hidden>
+      <label class="big-label">Target moisture: <b id="targetVal">50%</b>
+        <input type="range" id="targetRange" min="1" max="100" value="50">
+      </label>
+      <div class="bar" id="targetBar" style="margin-top:10px"></div>
+      <p class="note" id="targetNote" style="margin-top:8px"></p>
+    </div>
+
+    <footer>
+      <button type="button" id="setupCancel">Cancel</button>
+      <button type="button" class="primary" id="setupSave" disabled>Save</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- ============ Device details ============ -->
+<dialog id="detailDlg" class="wide">
+  <div class="dlg">
+    <div class="dlg-head"><h2 id="dTitle">Device</h2><button class="icon" id="detailClose" aria-label="Close">&#10005;</button></div>
+    <div class="stats" id="dStats"></div>
+
+    <div class="tabs" id="rangeTabs" style="max-width:300px">
+      <button type="button" data-range="1h" class="on">1 hour</button>
+      <button type="button" data-range="24h">24 hours</button>
+      <button type="button" data-range="7d">7 days</button>
+    </div>
+    <div class="chartwrap"><div id="chart"></div><div id="tip" hidden></div></div>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>Moisture</span>
+      <span><i style="background:#fff;opacity:.6"></i>Target</span>
+      <span><i style="background:rgba(90,210,124,.3)"></i>Plant's ideal range</span>
+      <span><i style="background:rgba(74,163,232,.5)"></i>Pump on</span>
+    </div>
+
+    <div class="row">
+      <input type="text" id="renameInput" maxlength="40" aria-label="Device name">
+      <button type="button" id="renameBtn">Rename</button>
+    </div>
+    <div class="row">
+      <button type="button" id="changePlantBtn">Change plant</button>
+      <button type="button" id="unassignBtn">Unassign</button>
+      <button type="button" class="danger" id="removeBtn">Remove device</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- ============ Settings ============ -->
+<dialog id="settingsDlg">
+  <div class="dlg">
+    <div class="dlg-head"><h2>Settings</h2><button class="icon" id="settingsClose" aria-label="Close">&#10005;</button></div>
+    <p><b>OpenPlantbook</b> <span class="muted" id="opbStatus"></span></p>
+    <p class="note">Plant data (ideal soil moisture) comes from OpenPlantbook. Create a free account at
+      <a href="https://open.plantbook.io/apikey/show/" target="_blank" rel="noopener" style="color:var(--accent)">open.plantbook.io</a>,
+      then paste your API client ID and secret here. They are stored only on this laptop.</p>
+    <label>Client ID <input type="text" id="opbId" autocomplete="off" spellcheck="false"></label>
+    <label>Client secret <input type="password" id="opbSecret" autocomplete="off"></label>
+    <p class="note" id="opbNote"></p>
+    <footer>
+      <button type="button" class="danger" id="opbRemove">Remove saved keys</button>
+      <button type="button" class="primary" id="opbSave">Test &amp; save</button>
+    </footer>
+  </div>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============ helpers ============ */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeUrl = u => (typeof u === 'string' && u.startsWith('https://')) ? u : '';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch (_) { /* no body */ }
+  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+  return data;
+}
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; }, 3800);
+}
+
+function ago(s) {
+  if (s == null) return 'never';
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+function fmtUptime(s) {
+  if (s == null) return '–';
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+  return `${Math.floor(s / 86400)} d ${Math.floor(s % 86400 / 3600)} h`;
+}
+function sigHTML(rssi) {
+  if (rssi == null) return '';
+  const lvl = rssi > -55 ? 4 : rssi > -65 ? 3 : rssi > -75 ? 2 : rssi > -85 ? 1 : 0;
+  let b = '';
+  for (let i = 1; i <= 4; i++) b += `<i class="${i <= lvl ? 'on' : ''}"></i>`;
+  return `<span class="sig" title="${rssi} dBm" aria-label="Signal ${lvl} of 4">${b}</span>`;
+}
+
+/* ============ state ============ */
+let devices = [];
+let openId = null;          // device shown in the detail dialog
+let range = '1h';
+const byId = id => devices.find(d => d.id === id);
+
+/* ============ rendering the cards ============ */
+function zone(d, m) {
+  const lo = d.plant_min != null ? d.plant_min : (d.target ? d.target - 5 : null);
+  if (lo != null && m < lo) return 'dry';
+  if (d.plant_max != null && m > d.plant_max) return 'wet';
+  return 'good';
+}
+
+function barHTML(d) {
+  const m = (d.fault || d.moisture == null) ? null : d.moisture;
+  const band = (d.plant_min != null && d.plant_max != null)
+    ? `<div class="band" style="left:${d.plant_min}%;width:${Math.max(0, d.plant_max - d.plant_min)}%"></div>` : '';
+  const fill = m == null ? '' : `<div class="fill ${zone(d, m)}" style="width:${m}%"></div>`;
+  const tick = d.target ? `<div class="tick" style="left:calc(${d.target}% - 1px)"></div>` : '';
+  return `<div class="bar" role="img" aria-label="Moisture ${m == null ? 'unknown' : m + ' percent'}">${band}${fill}${tick}</div>`;
+}
+
+function chipsHTML(d) {
+  const c = [];
+  c.push(d.online ? '<span class="chip ok">Online</span>'
+                  : `<span class="chip">Offline · ${esc(ago(d.seconds_since_seen))}</span>`);
+  if (d.fault) c.push('<span class="chip bad">Sensor fault</span>');
+  if (d.pump && d.online) c.push('<span class="chip pump">Pump on</span>');
+  if (d.paused) c.push('<span class="chip warn">Paused</span>');
+  if (d.online && d.assigned && d.device_target !== d.target) c.push('<span class="chip warn">Syncing…</span>');
+  return c.join('');
+}
+
+function thumbHTML(d) {
+  const u = safeUrl(d.plant_image);
+  return u ? `<img class="thumb" src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+}
+
+function cardHTML(d) {
+  const val = (d.fault || d.moisture == null) ? '–' : d.moisture;
+  const canWater = d.online && !d.fault && !d.paused;
+  const why = !d.online ? 'Device is offline' : d.fault ? 'Sensor fault' : d.paused ? 'Watering is paused' : 'Run the pump for a few seconds';
+  return `
+    <div class="card-top">
+      ${thumbHTML(d)}
+      <div class="grow"><h3>${esc(d.name)}</h3><p class="plant">${esc(d.plant || 'No plant')}</p></div>
+      <button class="icon" data-act="details" aria-label="Details for ${esc(d.name)}" title="Details and history">&#8943;</button>
+    </div>
+    <div class="reading"><span class="big">${val}</span><span class="unit">%</span><span class="target">target ${d.target ?? '–'}%</span></div>
+    ${barHTML(d)}
+    <div class="chips">${chipsHTML(d)}</div>
+    <div class="meta">${sigHTML(d.rssi)}<span>${d.online ? (d.seconds_since_seen < 10 ? 'Updated just now' : 'Updated ' + esc(ago(d.seconds_since_seen))) : 'Last seen ' + esc(ago(d.seconds_since_seen))}</span></div>
+    <div class="actions">
+      <button data-act="water" ${canWater ? '' : 'disabled'} title="${esc(why)}">Water now</button>
+      <button data-act="pause">${d.paused ? 'Resume' : 'Pause'}</button>
+    </div>`;
+}
+
+function newCardHTML(d) {
+  const val = (d.fault || d.moisture == null) ? null : d.moisture;
+  return `
+    <div class="card-top"><div class="grow"><h3>New device</h3><p class="plant mono">ID ${esc(d.id)}</p></div>
+      <button class="icon" data-act="details" aria-label="Details" title="Details">&#8943;</button></div>
+    <p class="muted">${d.online ? 'Connected and reporting' + (val != null ? ' · soil reads ' + val + '%' : '') : 'Offline · last seen ' + esc(ago(d.seconds_since_seen))}</p>
+    <p class="muted" style="font-size:.85rem">It won't water until you pick a plant.</p>
+    <div class="actions"><button class="primary" data-act="setup">Set up</button></div>`;
+}
+
+// Update cards in place, and only touch a card when its content changed (keeps buttons clickable between polls).
+function syncGrid(box, list, htmlFn, classFn) {
+  const ids = new Set(list.map(d => d.id));
+  for (const el of [...box.children]) if (!ids.has(el.dataset.id)) el.remove();
+  for (const d of list) {
+    let el = [...box.children].find(x => x.dataset.id === d.id);
+    if (!el) { el = document.createElement('article'); el.dataset.id = d.id; box.appendChild(el); }
+    el.className = classFn(d);
+    const html = htmlFn(d);
+    if (el._h !== html) { el.innerHTML = html; el._h = html; }
+  }
+}
+
+function render() {
+  const fresh = devices.filter(d => !d.assigned);
+  const mine = devices.filter(d => d.assigned);
+  $('#newSection').hidden = fresh.length === 0;
+  $('#mineTitle').hidden = mine.length === 0;
+  $('#empty').hidden = devices.length > 0;
+  syncGrid($('#newGrid'), fresh, newCardHTML, () => 'new');
+  syncGrid($('#grid'), mine, cardHTML, d => 'card' + (d.online ? '' : ' dim'));
+  if (openId) fillDetail();
+}
+
+/* ============ polling ============ */
+function setConn(ok) {
+  const c = $('#conn');
+  c.className = ok ? 'ok' : '';
+  c.querySelector('span').textContent = ok ? 'Live' : 'Server unreachable';
+}
+async function refresh() {
+  try { devices = await api('/api/devices'); setConn(true); render(); }
+  catch (_) { setConn(false); }
+}
+setInterval(refresh, 3000);
+setInterval(() => { if (openId) loadHistory(); }, 10000);
+
+/* ============ card actions ============ */
+async function command(id, action) {
+  try {
+    await api(`/api/devices/${encodeURIComponent(id)}/command`, { method: 'POST', body: { action } });
+    toast(action === 'water' ? 'Request sent. The unit picks it up within about 5 seconds.'
+        : action === 'pause' ? 'Automatic watering paused.' : 'Automatic watering resumed.');
+    refresh();
+  } catch (e) { toast(e.message, true); }
+}
+
+function onGridClick(e) {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const id = btn.closest('[data-id]')?.dataset.id;
+  const d = byId(id);
+  if (!d) return;
+  switch (btn.dataset.act) {
+    case 'details': openDetail(id); break;
+    case 'setup': openSetup(id); break;
+    case 'water': command(id, 'water'); break;
+    case 'pause': command(id, d.paused ? 'resume' : 'pause'); break;
+  }
+}
+$('#grid').addEventListener('click', onGridClick);
+$('#newGrid').addEventListener('click', onGridClick);
+
+/* ============ set up / change plant ============ */
+const S = { id: null, mode: 'search', pick: null };
+let searchTimer, searchSeq = 0;
+
+function setMode(m) {
+  S.mode = m;
+  document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  $('#searchPane').hidden = m !== 'search';
+  $('#customPane').hidden = m !== 'custom';
+  if (m === 'custom') {
+    $('#pickInfo').hidden = true;
+    $('#targetBox').hidden = false;
+    $('#targetNote').textContent = "Pick the moisture level this plant likes. The unit starts watering about 5 points below the target and stops when it reaches it.";
+    updateTarget();
+  } else {
+    $('#targetBox').hidden = !S.pick;
+    $('#pickInfo').hidden = !S.pick;
+  }
+  updateSave();
+}
+
+function updateSave() {
+  const ok = S.mode === 'search' ? !!S.pick : $('#customName').value.trim().length > 0;
+  $('#setupSave').disabled = !ok;
+}
+
+function updateTarget() {
+  const v = +$('#targetRange').value;
+  $('#targetVal').textContent = v + '%';
+  const p = S.mode === 'search' ? S.pick : null;
+  const band = (p && p.min != null && p.max != null)
+    ? `<div class="band" style="left:${p.min}%;width:${Math.max(0, p.max - p.min)}%"></div>` : '';
+  $('#targetBar').innerHTML = `${band}<div class="tick" style="left:calc(${v}% - 1px)"></div>`;
+}
+
+function openSetup(id) {
+  const d = byId(id);
+  if (!d) return;
+  S.id = id; S.pick = null;
+  $('#setupTitle').textContent = d.assigned ? `Change plant for ${d.name}` : 'Set up new device';
+  $('#setupName').value = d.name;
+  $('#plantQ').value = ''; $('#customName').value = '';
+  $('#results').innerHTML = ''; $('#searchNote').textContent = 'Type at least 3 letters to search OpenPlantbook.';
+  $('#targetRange').value = d.target || 50;
+  setMode('search');
+  $('#pickInfo').hidden = true; $('#targetBox').hidden = true;
+  if ($('#setupDlg').open) return;
+  $('#setupDlg').showModal();
+}
+
+async function runSearch(q) {
+  const seq = ++searchSeq;
+  const note = $('#searchNote'), list = $('#results');
+  if (q.length < 3) { list.innerHTML = ''; note.className = 'note'; note.textContent = 'Type at least 3 letters to search OpenPlantbook.'; return; }
+  note.className = 'note'; note.textContent = 'Searching…';
+  try {
+    const r = await api('/api/plants/search?q=' + encodeURIComponent(q));
+    if (seq !== searchSeq) return;                       // a newer search is already running
+    list.innerHTML = r.results.map(p => `
+      <li><button type="button" data-pid="${esc(p.pid)}"><strong>${esc(p.alias || p.display_pid || p.pid)}</strong>
+      <span>${esc(p.display_pid || '')}</span></button></li>`).join('');
+    if (r.source === 'cache') {
+      note.className = 'note bad';
+      note.textContent = `${r.warning || 'OpenPlantbook is unavailable.'} Showing plants saved earlier. You can also use "Custom plant".`;
+    } else {
+      note.className = 'note';
+      note.textContent = r.results.length ? 'Pick your plant:' : 'No matches. Try another name, or use "Custom plant".';
+    }
+  } catch (e) { if (seq === searchSeq) { note.className = 'note bad'; note.textContent = e.message; } }
+}
+
+async function pickPlant(pid) {
+  const note = $('#searchNote');
+  note.className = 'note'; note.textContent = 'Loading plant data…';
+  try {
+    const p = await api('/api/plants/detail?pid=' + encodeURIComponent(pid));
+    S.pick = p;
+    const u = safeUrl(p.image_url);
+    const rangeTxt = (p.min != null && p.max != null) ? `Ideal soil moisture: <b>${p.min}–${p.max}%</b>` : 'No moisture range is listed for this plant';
+    $('#pickInfo').innerHTML = `${u ? `<img class="thumb" src="${esc(u)}" alt="" onerror="this.remove()">` : ''}
+      <div><div><b>${esc(p.name)}</b></div><div class="muted" style="font-size:.85rem;font-style:italic">${esc(p.display_pid || '')}</div>
+      <div style="font-size:.9rem">${rangeTxt}</div></div>`;
+    $('#pickInfo').hidden = false;
+    $('#targetRange').value = p.suggested_target ?? 50;
+    $('#targetBox').hidden = false;
+    $('#targetNote').textContent = (p.suggested_target != null
+      ? "Suggested target: the middle of the plant's range. "
+      : "OpenPlantbook has no moisture range for this plant, so choose a target yourself. ")
+      + 'The unit starts watering about 5 points below the target and stops when it reaches it.'
+      + (p.warning ? ` (${p.warning} Using saved data.)` : '');
+    note.textContent = '';
+    updateTarget(); updateSave();
+  } catch (e) { note.className = 'note bad'; note.textContent = e.message; }
+}
+
+async function saveSetup() {
+  const d = byId(S.id);
+  if (!d) return;
+  const target = +$('#targetRange').value;
+  let body;
+  if (S.mode === 'search') {
+    if (!S.pick) return;
+    body = { plant: S.pick.name, target, pid: S.pick.pid, min: S.pick.min, max: S.pick.max };
+  } else {
+    const n = $('#customName').value.trim();
+    if (!n) return;
+    body = { plant: n, target };
+  }
+  $('#setupSave').disabled = true;
+  try {
+    await api(`/api/devices/${encodeURIComponent(S.id)}/assign`, { method: 'POST', body });
+    const name = $('#setupName').value.trim();
+    if (name && name !== d.name) await api(`/api/devices/${encodeURIComponent(S.id)}/rename`, { method: 'POST', body: { name } });
+    $('#setupDlg').close();
+    toast('Saved. The unit picks up the new target within a few seconds.');
+    refresh();
+  } catch (e) { toast(e.message, true); updateSave(); }
+}
+
+$('#plantQ').addEventListener('input', e => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(e.target.value.trim()), 350); });
+$('#results').addEventListener('click', e => { const b = e.target.closest('[data-pid]'); if (b) pickPlant(b.dataset.pid); });
+$('#customName').addEventListener('input', updateSave);
+$('#targetRange').addEventListener('input', updateTarget);
+$('#modeTabs').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+$('#setupSave').addEventListener('click', saveSetup);
+$('#setupCancel').addEventListener('click', () => $('#setupDlg').close());
+$('#setupClose').addEventListener('click', () => $('#setupDlg').close());
+
+/* ============ device details + chart ============ */
+function openDetail(id) {
+  openId = id; range = '1h';
+  document.querySelectorAll('#rangeTabs button').forEach(b => b.classList.toggle('on', b.dataset.range === range));
+  $('#renameInput').value = byId(id)?.name || '';
+  $('#chart').innerHTML = '<p class="muted">Loading…</p>';
+  fillDetail();
+  if (!$('#detailDlg').open) $('#detailDlg').showModal();
+  loadHistory();
+}
+
+function fillDetail() {
+  const d = byId(openId);
+  if (!d) { if ($('#detailDlg').open) $('#detailDlg').close(); return; }
+  $('#dTitle').textContent = d.name + (d.plant ? ` · ${d.plant}` : '');
+  const stat = (k, v) => `<div class="stat"><small>${k}</small><b>${v}</b></div>`;
+  $('#dStats').innerHTML =
+    stat('Moisture', (d.fault || d.moisture == null) ? '–' : d.moisture + '%') +
+    stat('Target', d.target ? d.target + '%' : '–') +
+    stat('Status', d.online ? 'Online' : 'Offline') +
+    stat('Pump', d.pump ? 'On' : 'Off') +
+    stat('Signal', d.rssi != null ? d.rssi + ' dBm' : '–') +
+    stat('Uptime', esc(fmtUptime(d.uptime))) +
+    stat('Raw reading', d.raw ?? '–') +
+    stat('Device ID', `<span class="mono">${esc(d.id)}</span>`) +
+    stat('Firmware', esc(d.fw || '–'));
+  $('#changePlantBtn').textContent = d.assigned ? 'Change plant' : 'Set up';
+  $('#unassignBtn').hidden = !d.assigned;
+}
+
+const RANGE_S = { '1h': 3600, '24h': 86400, '7d': 604800 };
+const fmtTime = (t, secs) => secs <= 86400
+  ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  : new Date(t * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric' });
+
+async function loadHistory() {
+  if (!openId) return;
+  const id = openId, r = range;
+  try {
+    const pts = await api(`/api/devices/${encodeURIComponent(id)}/history?range=${r}`);
+    if (id !== openId || r !== range) return;
+    drawChart(pts);
+  } catch (_) { $('#chart').innerHTML = '<p class="muted">Could not load history.</p>'; }
+}
+
+function drawChart(pts) {
+  const d = byId(openId);
+  const secs = RANGE_S[range];
+  const W = 640, H = 250, L = 40, Rr = 10, T = 10, B = 26;
+  const now = Date.now() / 1000, t0 = now - secs;
+  const X = t => L + (t - t0) / secs * (W - L - Rr);
+  const Y = v => T + (100 - v) / 100 * (H - T - B);
+  const gap = Math.max(30, secs / 150);
+
+  let g = '';
+  for (const v of [0, 25, 50, 75, 100])
+    g += `<line class="gl" x1="${L}" x2="${W - Rr}" y1="${Y(v)}" y2="${Y(v)}"/><text class="axis" x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}%</text>`;
+  for (let i = 0; i <= 4; i++)
+    g += `<text class="axis" x="${X(t0 + secs * i / 4)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${esc(fmtTime(t0 + secs * i / 4, secs))}</text>`;
+  if (d && d.plant_min != null && d.plant_max != null)
+    g += `<rect class="bandr" x="${L}" y="${Y(d.plant_max)}" width="${W - L - Rr}" height="${Math.max(0, Y(d.plant_min) - Y(d.plant_max))}"/>`;
+  if (d && d.target)
+    g += `<line class="tgt" x1="${L}" x2="${W - Rr}" y1="${Y(d.target)}" y2="${Y(d.target)}"/>`;
+
+  if (!pts.length) {
+    $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}<text class="axis" x="${W / 2}" y="${H / 2}" text-anchor="middle">No data in this range yet</text></svg>`;
+    return;
+  }
+
+  let spans = '', path = '', pen = false, prevT = null;
+  pts.forEach((p, i) => {
+    if (p.pump) {
+      const end = Math.min(i + 1 < pts.length ? pts[i + 1].ts : p.ts + gap, p.ts + gap);
+      spans += `<rect class="pumpspan" x="${X(p.ts).toFixed(1)}" y="${T}" width="${Math.max(2, X(end) - X(p.ts)).toFixed(1)}" height="${H - T - B}"/>`;
+    }
+    if (p.moisture == null) { pen = false; prevT = null; return; }
+    if (prevT !== null && p.ts - prevT > gap) pen = false;     // device was offline: break the line
+    path += `${pen ? 'L' : 'M'}${X(p.ts).toFixed(1)},${Y(p.moisture).toFixed(1)}`;
+    pen = true; prevT = p.ts;
+  });
+  const last = [...pts].reverse().find(p => p.moisture != null);
+  const dot = last ? `<circle class="dot" cx="${X(last.ts).toFixed(1)}" cy="${Y(last.moisture).toFixed(1)}" r="3.5"/>` : '';
+
+  $('#chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}${spans}<path class="line" d="${path}"/>${dot}<line class="cursor" id="cur" y1="${T}" y2="${H - B}" x1="0" x2="0" style="display:none"/></svg>`;
+
+  const svg = $('#chart svg'), tip = $('#tip'), cur = $('#cur');
+  svg.addEventListener('pointermove', e => {
+    const rect = svg.getBoundingClientRect();
+    const t = t0 + (((e.clientX - rect.left) / rect.width * W) - L) / (W - L - Rr) * secs;
+    let best = null;
+    for (const p of pts) if (p.moisture != null && (best === null || Math.abs(p.ts - t) < Math.abs(best.ts - t))) best = p;
+    if (!best || Math.abs(best.ts - t) > gap * 2) { tip.hidden = true; cur.style.display = 'none'; return; }
+    cur.style.display = '';
+    cur.setAttribute('x1', X(best.ts)); cur.setAttribute('x2', X(best.ts));
+    tip.hidden = false;
+    tip.style.left = clamp(X(best.ts) / W * 100, 12, 88) + '%';
+    tip.textContent = `${best.moisture}% · ${new Date(best.ts * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}${best.pump ? ' · pump on' : ''}`;
+  });
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; cur.style.display = 'none'; });
+}
+
+$('#rangeTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-range]');
+  if (!b) return;
+  range = b.dataset.range;
+  document.querySelectorAll('#rangeTabs button').forEach(x => x.classList.toggle('on', x === b));
+  loadHistory();
+});
+$('#detailClose').addEventListener('click', () => $('#detailDlg').close());
+$('#detailDlg').addEventListener('close', () => { openId = null; });
+
+$('#renameBtn').addEventListener('click', async () => {
+  const name = $('#renameInput').value.trim();
+  if (!name) return toast("Name can't be empty", true);
+  try { await api(`/api/devices/${encodeURIComponent(openId)}/rename`, { method: 'POST', body: { name } }); toast('Renamed.'); refresh(); }
+  catch (e) { toast(e.message, true); }
+});
+$('#changePlantBtn').addEventListener('click', () => { const id = openId; $('#detailDlg').close(); openSetup(id); });
+$('#unassignBtn').addEventListener('click', async () => {
+  if (!confirm('Unassign this device? It will stop watering until you pick a plant again.')) return;
+  try { await api(`/api/devices/${encodeURIComponent(openId)}/unassign`, { method: 'POST', body: {} }); $('#detailDlg').close(); toast('Unassigned.'); refresh(); }
+  catch (e) { toast(e.message, true); }
+});
+$('#removeBtn').addEventListener('click', async () => {
+  if (!confirm('Remove this device and all its history? (If the unit is still powered on it will show up again as a new device.)')) return;
+  try { await api(`/api/devices/${encodeURIComponent(openId)}`, { method: 'DELETE' }); $('#detailDlg').close(); toast('Device removed.'); refresh(); }
+  catch (e) { toast(e.message, true); }
+});
+
+/* ============ settings ============ */
+async function openSettings() {
+  $('#opbId').value = ''; $('#opbSecret').value = '';
+  $('#opbNote').className = 'note'; $('#opbNote').textContent = '';
+  try {
+    const s = (await api('/api/settings')).openplantbook;
+    $('#opbStatus').textContent = s.configured
+      ? `· connected${s.client_id_hint ? ' (key ' + s.client_id_hint + ')' : ''}${s.source === 'env' ? ', set by environment variables' : ''}`
+      : '· not set up yet';
+    $('#opbRemove').hidden = !(s.configured && s.source === 'file');
+  } catch (_) { $('#opbStatus').textContent = ''; }
+  $('#settingsDlg').showModal();
+}
+$('#btnSettings').addEventListener('click', openSettings);
+$('#settingsClose').addEventListener('click', () => $('#settingsDlg').close());
+$('#opbSave').addEventListener('click', async () => {
+  const note = $('#opbNote');
+  note.className = 'note'; note.textContent = 'Checking with OpenPlantbook…';
+  try {
+    await api('/api/settings/openplantbook', { method: 'POST', body: { client_id: $('#opbId').value.trim(), client_secret: $('#opbSecret').value.trim() } });
+    $('#settingsDlg').close();
+    toast('Connected to OpenPlantbook.');
+  } catch (e) { note.className = 'note bad'; note.textContent = e.message; }
+});
+$('#opbRemove').addEventListener('click', async () => {
+  try { await api('/api/settings/openplantbook', { method: 'DELETE' }); $('#settingsDlg').close(); toast('Saved keys removed.'); }
+  catch (e) { toast(e.message, true); }
+});
+
+refresh();
+})();
+</script>
+</body>
+</html>
