@@ -102,21 +102,6 @@ Then open the dashboard at `http://<your-laptop-ip>:<port>` from any device on t
 3. Connect the device and choose the plant in the pot.
 4. Soilsense fetches the ideal moisture level and starts monitoring.
 
-\*## Roadmap
-
-- [x] ESP32 unit reporting to the local server
-- [x] Server and database working end to end
-- [ ] Final dashboard: setup flow, device cards, history graphs
-- [ ] OpenPlantbook integration for ideal moisture levels
-- [ ] Real water pump with driver circuit
-- [ ] Custom capacitive sensor (PCB probe)
-- [ ] 3D-printed enclosure
-*\
-## Team
-
-<!-- TODO: add teammate names -->
-- Shattesh
-
 ## License
 
 <!-- TODO: choose a license, e.g. MIT -->
